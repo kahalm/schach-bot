@@ -187,6 +187,12 @@ async def _post_announcement(channel, post: dict):
 
 _WEEKLY_FIELD = '\U0001f3c6 Fortschritt'   # 🏆 Fortschritt
 _WEEKLY_MAX_NAMES = 15
+_ARCHIVED_COLLECT_SECONDS = 60   # Updates archivierter Threads so lange sammeln
+_ERR_THREAD_ARCHIVED = 50083     # Discord-Fehlercode „Thread is archived"
+
+# weekly_id → neuester noch nicht geschriebener Stand (None = Sammler schreibt gerade)
+_archived_updates: dict = {}
+_archived_tasks: set = set()     # Referenzen, sonst sammelt der GC laufende Tasks ein
 
 
 def remember_weekly(weekly_id, thread_id, message_id) -> None:
@@ -271,9 +277,170 @@ def format_weekly_results(results: dict) -> str:
     return fit_list(lines, _render, EMBED_FIELD_VALUE_MAX)
 
 
+def _set_thread_flag(weekly_id, flag: str, value: bool) -> None:
+    """Setzt/loescht ein Kennzeichen am gemerkten Thread (``dirty`` = Update steht aus, ``warned``)."""
+    entry = _thread_for(weekly_id)
+    if not entry or bool(entry.get(flag)) == value:
+        return
+
+    def _u(data):
+        current = (data.get('threads') or {}).get(str(weekly_id)) if isinstance(data, dict) else None
+        if current is not None:
+            if value:
+                current[flag] = True
+            else:
+                current.pop(flag, None)
+        return data
+
+    atomic_update(WEEKLY_STATE_FILE, _u, _state_default)
+
+
+def _warn_once(weekly_id, reason) -> None:
+    """Ausgelassenes Fortschritts-Update je Wochenpost nur einmal melden (auch ueber Neustarts)."""
+    if (_thread_for(weekly_id) or {}).get('warned'):
+        log.debug('Weekly-Post-Update #%s ausgelassen: %s', weekly_id, reason)
+        return
+    _set_thread_flag(weekly_id, 'warned', True)
+    log.warning('Weekly-Post-Update #%s ausgelassen: %s', weekly_id, reason)
+
+
+def _is_archived(channel) -> bool:
+    return getattr(channel, 'archived', False) is True
+
+
+async def _edit_progress(channel, message_id, results: dict) -> None:
+    """Schreibt den Fortschritt ins Embed der Ankuendigung; Discord-Fehler gehen an den Aufrufer."""
+    msg = await channel.fetch_message(message_id)
+    value = format_weekly_results(results)
+    embed = msg.embeds[0] if msg.embeds else discord.Embed()
+    idx = next((i for i, f in enumerate(embed.fields) if _field_name(f) == _WEEKLY_FIELD), None)
+    if idx is None:
+        embed.add_field(name=_WEEKLY_FIELD, value=value, inline=False)
+    else:
+        embed.set_field_at(idx, name=_WEEKLY_FIELD, value=value, inline=False)
+    await msg.edit(embed=embed)
+
+
+async def _update_archived(bot, weekly_id, results: dict) -> None:
+    """Oeffnet den archivierten Thread kurz, schreibt den Fortschritt und archiviert ihn wieder."""
+    t = _thread_for(weekly_id)
+    if not t:
+        return
+    # Frisch holen: waehrend des Sammelns kann der Thread geoeffnet oder gesperrt worden sein.
+    channel = await bot.fetch_channel(t['channel_id'])
+    reopened = _is_archived(channel)
+    if reopened:
+        if getattr(channel, 'locked', False) is True:
+            _warn_once(weekly_id, 'Thread ist archiviert und gesperrt')
+            return
+        await channel.edit(archived=False)
+    try:
+        await _edit_progress(channel, t['message_id'], results)
+    finally:
+        if reopened:
+            try:
+                await channel.edit(archived=True)
+            except Exception as e:   # Discord archiviert ihn nach der Inaktivitaetsfrist selbst
+                log.warning('Wochenpost-Thread #%s nicht wieder archiviert: %s', weekly_id, e)
+    _set_thread_flag(weekly_id, 'warned', False)
+
+
+async def _flush_archived(bot, weekly_id) -> None:
+    """Sammelt Updates eines archivierten Threads und schreibt je Zeitfenster nur den letzten Stand."""
+    try:
+        while _archived_updates.get(weekly_id) is not None:
+            await asyncio.sleep(_ARCHIVED_COLLECT_SECONDS)
+            results, _archived_updates[weekly_id] = _archived_updates[weekly_id], None
+            try:
+                await _update_archived(bot, weekly_id, results)
+            except discord.Forbidden as e:
+                _warn_once(weekly_id, f'fehlende Rechte ({e})')
+            except discord.NotFound as e:
+                log.debug('Weekly-Post #%s: Thread/Message nicht gefunden: %s', weekly_id, e)
+            except Exception as e:
+                log.warning('Weekly-Post-Update fehlgeschlagen: %s', e)
+                status = getattr(e, 'status', None)
+                if not (isinstance(status, int) and 400 <= status < 500):
+                    continue   # voruebergehend (5xx, Netz): vorgemerkt lassen, der Loop holt es nach
+            if _archived_updates[weekly_id] is None:
+                _set_thread_flag(weekly_id, 'dirty', False)
+    finally:
+        _archived_updates.pop(weekly_id, None)
+
+
+def _queue_archived(bot, weekly_id, results: dict) -> None:
+    """Merkt den neuesten Stand vor und startet den Sammler, falls fuer den Post noch keiner laeuft."""
+    running = weekly_id in _archived_updates
+    _archived_updates[weekly_id] = results
+    _set_thread_flag(weekly_id, 'dirty', True)   # ueberlebt einen Neustart waehrend des Sammelns
+    if not running:
+        task = asyncio.create_task(_flush_archived(bot, weekly_id))
+        _archived_tasks.add(task)
+        task.add_done_callback(_archived_tasks.discard)
+
+
+async def resume_archived_updates(bot) -> None:
+    """Holt vorgemerkte Updates nach, die ein Neustart oder ein Netzfehler verhindert hat."""
+    data = atomic_read(WEEKLY_STATE_FILE, default=_state_default)
+    threads = (data.get('threads') or {}) if isinstance(data, dict) else {}
+    for key in [k for k, t in threads.items() if t.get('dirty')]:
+        weekly_id = int(key)
+        if weekly_id in _archived_updates:
+            continue
+        results = await asyncio.to_thread(rookhub.get_weekly_results, weekly_id)
+        # Kam inzwischen ein Webhook, ist dessen Stand der neuere.
+        if results and weekly_id not in _archived_updates:
+            _queue_archived(bot, weekly_id, results)
+
+
+async def _apply_progress(bot, weekly_id, t: dict, results: dict) -> bool:
+    """Schreibt oder sammelt das Update; False, wenn Thread/Message nicht erreichbar sind."""
+    if weekly_id in _archived_updates:
+        _queue_archived(bot, weekly_id, results)
+        return True
+    channel = bot.get_channel(t['channel_id'])
+    if channel is None:
+        try:
+            channel = await bot.fetch_channel(t['channel_id'])
+        except discord.NotFound as e:
+            log.debug('Wochenpost-Thread %s nicht gefunden: %s', t['channel_id'], e)
+            return False
+        except discord.Forbidden as e:
+            _warn_once(weekly_id, f'fehlende Rechte ({e})')
+            return True
+        except Exception as e:   # voruebergehend: der Sammler holt den Thread spaeter erneut
+            log.debug('Wochenpost-Thread %s nicht abrufbar: %s', t['channel_id'], e)
+            _queue_archived(bot, weekly_id, results)
+            return True
+    # Archivierte Threads lehnen msg.edit ab (400, Code 50083).
+    if _is_archived(channel):
+        if getattr(channel, 'locked', False) is True:
+            _warn_once(weekly_id, 'Thread ist archiviert und gesperrt')
+        else:
+            _queue_archived(bot, weekly_id, results)
+        return True
+    try:
+        await _edit_progress(channel, t['message_id'], results)
+        _set_thread_flag(weekly_id, 'warned', False)
+    except discord.NotFound as e:
+        log.debug('Weekly-Message %s nicht gefunden: %s', t.get('message_id'), e)
+        return False
+    except discord.Forbidden as e:
+        _warn_once(weekly_id, f'fehlende Rechte ({e})')
+    except Exception as e:
+        if getattr(e, 'code', None) == _ERR_THREAD_ARCHIVED:   # eben erst archiviert
+            _queue_archived(bot, weekly_id, results)
+        else:
+            log.warning('Weekly-Post-Update fehlgeschlagen: %s', e)
+    return True
+
+
 async def apply_weekly_update(bot, weekly_id, results: dict) -> None:
-    """Aktualisiert das Embed-Feld des gemerkten Wochenpost-Threads mit dem Fortschritt."""
-    import discord
+    """Aktualisiert das Embed-Feld des gemerkten Wochenpost-Threads mit dem Fortschritt.
+
+    Ist der Thread archiviert, werden Updates ``_ARCHIVED_COLLECT_SECONDS`` lang gesammelt, damit er
+    bei vielen Loesungen hintereinander nicht staendig auf- und zugeht.
+    """
     from core import reinforcement
 
     # Neue Abschließer vor dem Embed-Update ermitteln.
@@ -283,28 +450,8 @@ async def apply_weekly_update(bot, weekly_id, results: dict) -> None:
     if not t:
         log.debug('Weekly-Update: kein gemerkter Thread fuer %s', weekly_id)
         return
-    channel = bot.get_channel(t['channel_id'])
-    if channel is None:
-        try:
-            channel = await bot.fetch_channel(t['channel_id'])
-        except Exception:
-            return
-    try:
-        msg = await channel.fetch_message(t['message_id'])
-    except Exception as e:
-        log.debug('Weekly-Message %s nicht gefunden: %s', t.get('message_id'), e)
+    if not await _apply_progress(bot, weekly_id, t, results):
         return
-    value = format_weekly_results(results)
-    try:
-        embed = msg.embeds[0] if msg.embeds else discord.Embed()
-        idx = next((i for i, f in enumerate(embed.fields) if _field_name(f) == _WEEKLY_FIELD), None)
-        if idx is None:
-            embed.add_field(name=_WEEKLY_FIELD, value=value, inline=False)
-        else:
-            embed.set_field_at(idx, name=_WEEKLY_FIELD, value=value, inline=False)
-        await msg.edit(embed=embed)
-    except Exception as e:
-        log.warning('Weekly-Post-Update fehlgeschlagen: %s', e)
 
     # Reinforcement-DMs asynchron feuern (fire-and-forget) — gedrosselt + GC-sicher.
     for p in new_completions:
@@ -379,6 +526,10 @@ def setup(bot, wochenpost_channel_id: int = 0):
             await run_weekly_announcements()
         except Exception:
             log.exception('Weekly-Announcer-Loop fehlgeschlagen')
+        try:
+            await resume_archived_updates(bot)
+        except Exception:
+            log.exception('Nachholen der Wochenpost-Updates fehlgeschlagen')
 
     @bot.listen('on_ready')
     async def _start_weekly_loop():

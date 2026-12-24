@@ -40,6 +40,7 @@ from test_cmd_weeklypost import (
     test_weekly_announcement_prefills_progress,
     test_weekly_announcement_includes_description,
     test_weekly_announcement_retry_reuses_thread, test_weekly_discord_limits,
+    test_weekly_update_archived_thread, test_weekly_update_fetch_channel_errors,
 )
 from test_cmd_leaderboard import (
     test_leaderboard_format, test_leaderboard_monthly_schedule,
@@ -167,6 +168,8 @@ def main():
     test_weekly_announcement_includes_description()
     test_weekly_announcement_retry_reuses_thread()
     test_weekly_discord_limits()
+    test_weekly_update_archived_thread()
+    test_weekly_update_fetch_channel_errors()
     test_leaderboard_format()
     test_leaderboard_monthly_schedule()
     test_leaderboard_command()

@@ -427,6 +427,9 @@ Woechentliche Aufgaben/Themen, gepostet als Thread in einem konfigurierten Chann
 
 - **Posting**: Taeglich 18:00 UTC, wenn ein Eintrag fuer das Datum existiert
 - **Formate**: Text, URL, PDF-Anhang, oder Kombination
+- **Fortschritt**: RookHub meldet Loesungen per Webhook, der Bot aktualisiert das Feld im Thread. Ist der Thread
+  archiviert, sammelt er 60 s, oeffnet ihn kurz und archiviert ihn wieder; ein Neustart dazwischen wird nachgeholt
+  (`config/weekly_posts.json`). Gesperrte Threads und fehlende Rechte: Update entfaellt, eine Warnung je Wochenpost
 - **Abonnenten**: Taegl. DM-Erinnerung mit Schach-Spruch (aus `assets/sprueche.json`) + optionalem Claude-Kommentar
 - **Resolution-Tracking**: User markieren sich per Button als fertig
 - **Eskalation**: Claude-Erinnerungen werden sarkastischer je oefter man erinnert wird:
@@ -585,6 +588,6 @@ Scopes: `bot` + `applications.commands`
 | Attach Files | Brett-Bild (PNG) |
 | Create Public Threads | Daily-Puzzle-Thread |
 | Send Messages in Threads | Posts im Thread |
-| Manage Threads | Thread-Archivierung |
+| Manage Threads | Thread-Archivierung (auch kurzes Oeffnen archivierter Wochenpost-Threads) |
 
 DMs: Nutzer muessen "Direktnachrichten von Servermitgliedern erlauben" aktiviert haben.

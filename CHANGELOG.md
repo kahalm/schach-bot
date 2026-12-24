@@ -4,6 +4,15 @@ Alle nennenswerten Änderungen am Schach-Bot. Format angelehnt an
 [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach
 [SemVer](https://semver.org/lang/de/) (`major.minor.bugfix`).
 
+## [2.84.5] - 2026-12-24
+### Fixed
+- **Wochenpost:** Der Fortschritt wird jetzt auch in archivierten Threads aktualisiert (bisher „400 Bad Request
+  (error code: 50083): Thread is archived“). Der Bot sammelt die Meldungen 60 Sekunden, öffnet den Thread kurz,
+  schreibt den neuesten Stand und archiviert ihn wieder; ein Neustart dazwischen wird nachgeholt. Ist der Thread
+  gesperrt oder fehlen Rechte, entfällt das Update mit einer einzigen Warnung je Wochenpost.
+- **Wochenpost:** Kann der Bot den Thread wegen einer Störung bei Discord gerade nicht abrufen, gehen Fortschritt
+  und Glückwunsch-DM nicht mehr verloren: Der Fortschritt wird nachgeholt, die DM geht sofort raus.
+
 ## [2.84.4] - 2026-11-10
 ### Fixed
 - **Termine:** Datumsbereiche in Kurzform „T.-T.MM.JJJJ“ über ein Monatsende wurden falsch gelesen (der Starttag
