@@ -4,6 +4,13 @@ Alle nennenswerten Änderungen am Schach-Bot. Format angelehnt an
 [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach
 [SemVer](https://semver.org/lang/de/) (`major.minor.bugfix`).
 
+## [2.84.7] - 2026-12-25
+### Fixed
+- **Termine:** Bereiche über den Jahreswechsel („27.12.-02.01.2027“) beginnen im richtigen Jahr; schon gespeicherte
+  berichtigt der nächste Import.
+- **Termine:** Scheitert die Ankündigung eines freigegebenen Turniers, erfährt es der Prüfer und kann erneut freigeben,
+  ohne dass doppelt gepostet wird.
+
 ## [2.84.6] - 2026-12-25
 ### Fixed
 - **Termine:** Abgelehnte Turniere bleiben als abgelehnt vermerkt und kommen beim nächsten Import nicht wieder als neu.

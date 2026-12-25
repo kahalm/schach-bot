@@ -1062,6 +1062,60 @@ def test_turnier_approve_modal():
         check('Doppel-Approve → DM "bereits bearbeitet"',
               'bereits bearbeitet' in (fake_embed5.title or ''))
 
+        # --- Test 7: Ankuendigung scheitert → gemeldet, Knoepfe bleiben, zweiter Versuch sendet einmal ---
+        atomic_update(turnier_store_mod.TURNIER_FILE, _reset2)
+        flaky = _FlakyChannel(channel_id=55555)
+        nonces = []
+
+        async def _send(content=None, _orig=flaky.send, **kwargs):
+            nonces.append(kwargs.get('nonce'))
+            return await _orig(content=content, **kwargs)
+
+        flaky.send = _send
+        channels = {55555: flaky}
+        fake_bot.get_channel = channels.get
+
+        def _versuch():
+            embed = h.FakeEmbed(title='Testturnier Modal')
+            embed.set_footer(text='Event #42')
+            msg = MagicMock()
+            msg.embeds = [embed]
+            ia = make_interaction(user=FakeMember(uid=11111, name='Admin', admin=True))
+            ia.edit_original_response = AsyncMock()
+            run_async(_execute_approve(ia, msg, 42, 'Max'))
+            kw = ia.edit_original_response.call_args.kwargs
+            active = [not getattr(c, 'disabled', False) for c in kw['view'].children]
+            return embed.title, kw.get('content') or '', active
+
+        def _event():
+            return turnier_store_mod.read()['events'][0]
+
+        flaky.fail = True
+        title, content, active = _versuch()
+        check('Sendefehler → gemeldet statt "freigegeben"',
+              title == 'Testturnier Modal' and 'fehlgeschlagen' in content, detail=f'{title!r} {content!r}')
+        check('Sendefehler → Knoepfe bleiben bedienbar', all(active))
+        check('Sendefehler → Freigabe selbst bleibt', _event().get('approved') is True)
+
+        channels.clear()                                   # Channel dem Bot (noch) unbekannt
+        check('Channel unbekannt → gemeldet', 'fehlgeschlagen' in _versuch()[1])
+
+        channels[55555], flaky.fail = flaky, False
+        title, content, active = _versuch()
+        check('Zweiter Versuch → gesendet, Knoepfe aus',
+              len(flaky.sent) == 1 and 'freigegeben' in title and not content and not any(active))
+        check('Zweiter Versuch → Vermerk weg', 'announce_failed' not in _event())
+        check('Wiederholung traegt dieselbe Nonce (Discord verwirft Doppelte)',
+              len(set(nonces)) == 1 and nonces[0])
+        check('Danach → kein weiterer Post',
+              'bereits bearbeitet' in _versuch()[0] and len(flaky.sent) == 1)
+
+        # Ohne Turnier-Channel gibt es nichts anzukuendigen: normale Freigabe.
+        atomic_update(turnier_store_mod.TURNIER_FILE, _reset2)
+        turnier_loops_mod._tournament_channel_id = 0
+        check('Kein Channel konfiguriert → freigegeben ohne Meldung',
+              'freigegeben' in _versuch()[0] and 'announce_failed' not in _event())
+
         # Aufraumen
         turnier_loops_mod._bot = old_bot
         turnier_loops_mod._tournament_channel_id = old_cid
@@ -1070,6 +1124,43 @@ def test_turnier_approve_modal():
         teardown_temp_config(tmpdir)
     print()
 
+
+
+def test_import_berichtigt_falsches_jahr():
+    """Ein gespeicherter Termin mit demselben Text und Namen, aber genau ein Jahr zu spaet, wird beim
+    Import berichtigt statt ein zweites Mal angelegt."""
+    print('[import_berichtigt_falsches_jahr]')
+    from core.json_store import atomic_write
+    tmpdir = setup_temp_config()
+    jahr = date.today().year + 1
+    text = f'27.12.-02.01.{jahr + 1}'
+    neu = {'datum': f'{jahr}-12-27', 'datum_text': text, 'name': 'Silvester-Open', 'ort': 'Hall',
+           'link': '', 'tags': ['klassisch']}
+
+    def _stored(**kw):
+        return {'id': 7, **neu, 'datum': f'{jahr + 1}-12-27', 'approved': True, 'reminded': True, **kw}
+
+    def _import(event):
+        atomic_write(turnier_store_mod.TURNIER_FILE,
+                     {'events': [event], 'subscribers': {}, 'reviewers': [], 'next_id': 8})
+        with _mock.patch.object(turnier_loops_mod, '_fetch_termine', lambda: [dict(neu)]):
+            added = run_async(turnier_loops_mod.parse_and_store())
+        return added, turnier_store_mod.read()['events']
+
+    try:
+        added, events = _import(_stored())
+        check('Datum berichtigt, alles andere bleibt',
+              added == [] and events == [_stored(datum=neu['datum'])], detail=str(events))
+        added, events = _import(_stored(rejected=True, approved=False))
+        check('Abgelehnter bleibt abgelehnt',
+              added == [] and len(events) == 1 and events[0]['rejected'] is True)
+        added, events = _import(_stored(datum=f'{jahr + 1}-12-20'))
+        check('Anderer Abstand als genau ein Jahr → eigener Eintrag', len(added) == 1 and len(events) == 2)
+        added, events = _import(_stored(datum_text='anders'))
+        check('Anderer Datumstext → eigener Eintrag', len(added) == 1 and len(events) == 2)
+    finally:
+        teardown_temp_config(tmpdir)
+    print()
 
 
 def test_guild_order_home_first():
@@ -1452,6 +1543,7 @@ def test_termine_table():
         ('29.-2.02.2027', (date(2027, 1, 29), '29.-2.02.2027')),
         ('28.-3.01.2027', (date(2026, 12, 28), '28.-3.01.2027')),
         ('30.-2.03.2027', (None, '30.-2.03.2027')),
+        ('27.12.-02.01.2027', (date(2026, 12, 27), '27.12.-02.01.2027')),
         ('29.-2.03.2028', (date(2028, 2, 29), '29.-2.03.2028')),
         ('5.-7.02.2027', (date(2027, 2, 5), '5.-7.02.2027')),
         ('31. + 1.08.2026', (date(2026, 7, 31), '31. + 1.08.2026')),

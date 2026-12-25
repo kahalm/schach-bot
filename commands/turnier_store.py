@@ -3,7 +3,8 @@
 Alle Termine liegen in EINER Datei mit Tags (``schachrallye`` = Rallye-Termin mit Reminder +
 Subscribern), dazu ``subscribers`` (Tag → User-IDs), ``reviewers`` und ``next_id``. Abgelehnte
 Termine bleiben mit ``rejected: true`` stehen, bis das Aufraeumen sie mit den alten Terminen
-entfernt; Leser nehmen deshalb ``termine.active_events`` statt ``data['events']``. Andere
+entfernt; Leser nehmen deshalb ``termine.active_events`` statt ``data['events']``.
+``announce_failed`` steht an freigegebenen Terminen, deren Ankuendigung nicht rausging. Andere
 Module fassen ``TURNIER_FILE`` nicht an, sondern lesen/aendern ueber ``read``/``update``
 (``core.json_store``: Lock je Datei, atomares Ersetzen).
 """
@@ -53,6 +54,17 @@ def reject(event_id: int) -> bool:
 
     update(_reject)
     return found[0]
+
+
+def mark_announce_failed(event_id: int):
+    """Vermerken, dass der Termin freigegeben, aber nicht angekuendigt ist (die naechste Freigabe holt es nach)."""
+    def _mark(data):
+        for e in termine.active_events(data):
+            if e['id'] == event_id:
+                e['announce_failed'] = True
+        return data
+
+    update(_mark)
 
 
 def is_outdated(datum: str) -> bool:

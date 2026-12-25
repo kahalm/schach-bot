@@ -66,13 +66,18 @@ def _fetch_termine() -> list[dict]:
 # Post-Logik (importiert von turnier_buttons.py)
 # ---------------------------------------------------------------------------
 
-async def _post_approved_event(event: dict, extra_mention_ids: set | None = None):
-    """Postet ein freigegebenes Event im Tournament-Channel mit Mentions."""
+async def _post_approved_event(event: dict, extra_mention_ids: set | None = None) -> bool:
+    """Postet ein freigegebenes Event im Tournament-Channel mit Mentions.
+
+    False, wenn die Ankuendigung nicht rausging (Sendefehler, Channel unbekannt). Ohne konfigurierten
+    Channel gibt es nichts anzukuendigen, das zaehlt als erledigt.
+    """
     if not _tournament_channel_id:
-        return
+        return True
     channel = _bot.get_channel(_tournament_channel_id)
     if not channel:
-        return
+        log.warning('Turnier-Post fuer %s: Channel %s unbekannt', event.get('name', ''), _tournament_channel_id)
+        return False
 
     subs_data = turnier_store.read().get('subscribers', {})
     dt = event.get('datum_text', event.get('datum', ''))
@@ -101,10 +106,13 @@ async def _post_approved_event(event: dict, extra_mention_ids: set | None = None
         embed.url = link
     embed.set_footer(text='tirol.chess.at/termine/')
     try:
-        await channel.send(content=mention_text or None, embed=embed)
+        # Die Nonce ist je Termin fest: kam der erste Versuch trotz Fehlermeldung an, liefert Discord auf eine
+        # baldige Wiederholung dieselbe Nachricht, statt eine zweite anzulegen.
+        await channel.send(content=mention_text or None, embed=embed, nonce=f'turnier-{event.get("id")}')
     except Exception:
         log.exception('Turnier-Post fehlgeschlagen fuer %s', event.get('name', ''))
-
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -193,6 +201,16 @@ async def _notify_reviewers(added_events: list[dict]):
                             uid, event['id'])
 
 
+def _stored_one_year_late(events: list[dict], t: dict) -> dict | None:
+    """Gespeicherter Termin mit demselben Datumstext und Namen wie ``t``, der genau ein Jahr zu spaet steht
+    (frueher bei Bereichen ueber den Jahreswechsel) — sonst None."""
+    jahr, rest = t['datum'][:4], t['datum'][4:]
+    late = f'{int(jahr) + 1:04d}{rest}'
+    return next((e for e in events
+                 if e.get('datum') == late and e.get('name') == t['name']
+                 and t.get('datum_text') and e.get('datum_text') == t['datum_text']), None)
+
+
 async def parse_and_store() -> list[dict]:
     """Fetcht Termine, merged in JSON, ggf. Review oder direkt posten.
 
@@ -211,6 +229,10 @@ async def parse_and_store() -> list[dict]:
         existing = {(e.get('datum'), e.get('name', '')) for e in data['events']}
         for t in new_events:
             if (t['datum'], t['name']) in existing:
+                continue
+            wrong_year = _stored_one_year_late(data['events'], t)
+            if wrong_year is not None:
+                wrong_year['datum'] = t['datum']  # Id, Freigabe und Erinnerung bleiben
                 continue
             if turnier_store.is_outdated(t['datum']):
                 continue  # nimmt das Aufraeumen ohnehin gleich wieder weg

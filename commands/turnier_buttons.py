@@ -186,7 +186,8 @@ async def _execute_approve(interaction: discord.Interaction, msg,
             data = turnier_store._fresh_default()
         for e in termine.active_events(data):  # abgelehnte: wie nicht vorhanden
             if e['id'] == event_id:
-                if e.get('approved') is True:
+                retry = e.pop('announce_failed', False)
+                if e.get('approved') is True and not retry:
                     event_data[0] = 'already'  # schon freigegeben -> nicht erneut posten
                     return data
                 e['approved'] = True
@@ -216,10 +217,21 @@ async def _execute_approve(interaction: discord.Interaction, msg,
     # Channel-Post
     try:
         from commands.turnier_loops import _post_approved_event
-        await _post_approved_event(event_data[0],
-                                   extra_mention_ids=extra_ids or None)
+        posted = await _post_approved_event(event_data[0],
+                                            extra_mention_ids=extra_ids or None)
     except Exception:
         log.exception('Channel-Post nach Approve fehlgeschlagen (Event #%d)', event_id)
+        posted = False
+
+    if not posted:
+        # Die Freigabe gilt, nur die Ankuendigung fehlt: vermerken und die Knoepfe stehen lassen, dann
+        # sendet ein weiteres „Freigeben“ sie nach.
+        turnier_store.mark_announce_failed(event_id)
+        await interaction.edit_original_response(
+            content='\u26a0\ufe0f Freigegeben, aber die Ankuendigung im Channel ist fehlgeschlagen. '
+                    'Nochmal auf „Freigeben“ druecken, um sie nachzuholen.',
+            embed=msg.embeds[0], view=TurnierReviewView())
+        return
 
     # DM editieren
     embed = msg.embeds[0]
@@ -235,4 +247,4 @@ async def _execute_approve(interaction: discord.Interaction, msg,
         desc += f'\n\u26a0\ufe0f Nicht gefunden: {", ".join(not_found)}'
         embed.description = desc
     await interaction.edit_original_response(
-        embed=embed, view=_disabled_view())
+        content=None, embed=embed, view=_disabled_view())

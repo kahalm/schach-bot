@@ -50,6 +50,7 @@ def _parse_datum_flex(text: str) -> tuple[date | None, str]:
       03.06.-07.06.2026   → Bereich, verschiedene Monate
       20. + 21.06.2026    → Zwei Tage
       31.07.-02.08.2026   → Bereich ueber Monatswechsel
+      27.12.-02.01.2027   → Bereich ueber den Jahreswechsel (Start 27.12.2026)
       28.-1.02.2027       → Kurzform ueber Monatswechsel (Start 28.01.2027)
     """
     text = text.strip()
@@ -71,9 +72,12 @@ def _parse_datum_flex(text: str) -> tuple[date | None, str]:
         return _parse_datum(f'{start_tag:02d}.{monat:02d}.{jahr:04d}'), text
 
     # "22.05.-25.05.2026" oder "03.06.-07.06.2026"
-    m = re.match(r'(\d{1,2}\.\d{2}\.)\s*-\s*\d{1,2}\.\d{2}\.(\d{4})', text)
+    # Das Jahr gehoert zum Endtag: liegt der Startmonat dahinter, beginnt der Bereich im Vorjahr
+    # ("27.12.-02.01.2027" → 27.12.2026).
+    m = re.match(r'(\d{1,2}\.)(\d{2})\.\s*-\s*\d{1,2}\.(\d{2})\.(\d{4})', text)
     if m:
-        return _parse_datum(f'{m.group(1)}{m.group(2)}'), text
+        jahr = int(m.group(4)) - (int(m.group(2)) > int(m.group(3)))
+        return _parse_datum(f'{m.group(1)}{m.group(2)}.{jahr:04d}'), text
 
     return None, text
 

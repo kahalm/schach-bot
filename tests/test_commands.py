@@ -32,7 +32,8 @@ from test_cmd_community import (
 )
 from test_cmd_events import (
     test_schachrallye, test_turnier_sub, test_turnier_prune,
-    test_turnier_review, test_turnier_rejected, test_turnier_import_robust, test_turnier_approve_modal, test_guild_order_home_first,
+    test_turnier_review, test_turnier_rejected, test_turnier_import_robust, test_turnier_approve_modal,
+    test_import_berichtigt_falsches_jahr, test_guild_order_home_first,
     test_fetch_termine_golden, test_fetch_termine_http_error, test_rallye_loops, test_termine_table,
 )
 from test_cmd_weeklypost import (
@@ -157,6 +158,7 @@ def main():
     test_turnier_rejected()
     test_turnier_import_robust()
     test_turnier_approve_modal()
+    test_import_berichtigt_falsches_jahr()
     test_guild_order_home_first()
     test_fetch_termine_golden()
     test_fetch_termine_http_error()
