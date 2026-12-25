@@ -1,7 +1,9 @@
 """turnier.json – einziger Besitzer der Turnier-/Rallye-Datei (lesen, schreiben, sperren).
 
 Alle Termine liegen in EINER Datei mit Tags (``schachrallye`` = Rallye-Termin mit Reminder +
-Subscribern), dazu ``subscribers`` (Tag → User-IDs), ``reviewers`` und ``next_id``. Andere
+Subscribern), dazu ``subscribers`` (Tag → User-IDs), ``reviewers`` und ``next_id``. Abgelehnte
+Termine bleiben mit ``rejected: true`` stehen, bis das Aufraeumen sie mit den alten Terminen
+entfernt; Leser nehmen deshalb ``termine.active_events`` statt ``data['events']``. Andere
 Module fassen ``TURNIER_FILE`` nicht an, sondern lesen/aendern ueber ``read``/``update``
 (``core.json_store``: Lock je Datei, atomares Ersetzen).
 """
@@ -35,16 +37,37 @@ def update(fn, default=None):
     return atomic_update(TURNIER_FILE, fn, default=default)
 
 
+def reject(event_id: int) -> bool:
+    """Termin als abgelehnt vermerken; False, wenn es ihn nicht (mehr) gibt oder er es schon ist."""
+    found = [False]
+
+    def _reject(data):
+        if not isinstance(data, dict) or 'events' not in data:
+            return _fresh_default()
+        for e in termine.active_events(data):
+            if e['id'] == event_id:
+                e['approved'] = False
+                e['rejected'] = True
+                found[0] = True
+        return data
+
+    update(_reject)
+    return found[0]
+
+
+def is_outdated(datum: str) -> bool:
+    """Liegt ``datum`` (JJJJ-MM-TT) laenger als _PRUNE_DAYS zurueck oder ist es unlesbar?"""
+    return (termine._parse_stored(datum) or date.min) < date.today() - timedelta(days=_PRUNE_DAYS)
+
+
 def _prune_old_events():
-    """Entfernt Events die aelter als _PRUNE_DAYS Tage sind."""
-    cutoff = date.today() - timedelta(days=_PRUNE_DAYS)
+    """Entfernt Events die aelter als _PRUNE_DAYS Tage sind (auch abgelehnte)."""
     pruned = [0]
 
     def _prune(data):
         before = len(data.get('events', []))
         data['events'] = [
-            e for e in data.get('events', [])
-            if (termine._parse_stored(e.get('datum', '')) or date.min) >= cutoff
+            e for e in data.get('events', []) if not is_outdated(e.get('datum', ''))
         ]
         pruned[0] = before - len(data['events'])
         return data

@@ -28,6 +28,7 @@ Sicherheit:
   ``X-Bot-Signature`` mit ``ROOKHUB_STATS_SECRET``, s. :func:`_verify_build_info_auth`.
 """
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -50,6 +51,12 @@ _TIMESTAMP_HEADER = 'X-Webhook-Timestamp'
 _TIMESTAMP_TOLERANCE = 300  # ±5 min
 # Maximale akzeptierte Body-Groesse fuer Webhook-POSTs (Schutz vor Speicher-DoS).
 _MAX_BODY_SIZE = 256 * 1024  # 256 KiB
+# Zeitgrenzen (Sekunden), damit keine Verbindung haengen bleibt. Leerlauf bzw. noch keine Anfrage:
+# aiohttps Vorgabe ist ueber eine Stunde; laenger als die 60 s, nach denen RookHubs HttpClient
+# ungenutzte Verbindungen selbst schliesst, sonst traefe eine Meldung auf eine gerade getrennte.
+_KEEPALIVE_TIMEOUT = 75
+# Vollstaendiger Body einer Anfrage (kleines JSON).
+_BODY_TIMEOUT = 15
 
 
 def _verify_signature(secret: str, body: bytes, signature_header: str | None,
@@ -113,9 +120,15 @@ async def _read_verified_json(secret: str, request: web.Request, label: str = 'W
     identische Eingangsblock, hier einmal zentral.
 
     Rückgabe: ``(payload, None)`` bei Erfolg, sonst ``(None, web.Response)`` mit der
-    passenden 401/400-Antwort (der Aufrufer gibt sie einfach zurück).
+    passenden 401/400/408-Antwort (der Aufrufer gibt sie einfach zurück).
     """
-    raw = await request.read()
+    try:
+        raw = await asyncio.wait_for(request.read(), _BODY_TIMEOUT)
+    except asyncio.TimeoutError:
+        log.warning('%s: Body nach %s s nicht vollständig', label, _BODY_TIMEOUT)
+        response = web.Response(status=408, text='body timeout')
+        response.force_close()
+        return None, response
     if not _verify_request(secret, raw, request):
         log.warning('%s: HMAC-Signatur ungültig (len=%d)', label, len(raw))
         return None, web.Response(status=401, text='invalid signature')
@@ -355,7 +368,7 @@ async def start(bot, host: str, port: int, secret: str, daily_channels=None) -> 
                        _make_build_info_handler(secret_from_env('ROOKHUB_STATS_SECRET',
                                                                 '/webhook/build-info')))
 
-    runner = web.AppRunner(app)
+    runner = web.AppRunner(app, keepalive_timeout=_KEEPALIVE_TIMEOUT)
     await runner.setup()
     site = web.TCPSite(runner, host, port)
     await site.start()

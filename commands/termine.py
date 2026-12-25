@@ -236,17 +236,30 @@ def parse_termine(html: str) -> list[dict]:
     return events
 
 
+def active_events(data) -> list[dict]:
+    """Alle Termine ausser den abgelehnten (``rejected``) – fuer jeden Leser von turnier.json.
+
+    Abgelehnte Eintraege bleiben in der Datei stehen, damit der Import sie nicht erneut als neu
+    anlegt; anzeigen, erinnern oder freigeben darf sie niemand. Fehlt das Feld (Altbestand), gilt
+    der Termin als nicht abgelehnt. Eintraege ohne Id oder Datum werden uebergangen.
+    """
+    if not data or not isinstance(data, dict):
+        return []
+    return [e for e in data.get('events', [])
+            if not e.get('rejected') and e.get('id') is not None and e.get('datum')]
+
+
 def due_reminders(data, today: date) -> tuple[list[dict], list]:
     """Was der Reminder-Loop an ``today`` erinnern wuerde – rein, ohne I/O.
 
-    Nur Termine mit Tag ``schachrallye``, freigegeben (``approved`` fehlt = Altbestand = frei),
+    Nur Termine mit Tag ``schachrallye``, nicht abgelehnt, freigegeben (``approved`` fehlt = Altbestand = frei),
     noch nicht erinnert und 1–7 Tage in der Zukunft. Ohne Rallye-Subscriber ist nichts faellig.
 
     Returns: (faellige Events in Dateireihenfolge, Rallye-Subscriber-IDs)
     """
     if not data or not isinstance(data, dict):
         return [], []
-    events = data.get('events', [])
+    events = active_events(data)
     subs = data.get('subscribers', {}).get('schachrallye', [])
     if not events or not subs:
         return [], subs

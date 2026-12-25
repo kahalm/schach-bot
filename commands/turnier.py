@@ -185,7 +185,7 @@ async def cmd_turnier(interaction: discord.Interaction):
     data = await asyncio.to_thread(turnier_store.read)
     if not data:
         data = turnier_store._fresh_default()
-    events = data.get('events', [])
+    events = termine.active_events(data)
 
     today = date.today()
     future = [e for e in events
@@ -256,7 +256,7 @@ async def cmd_turnier_pending(interaction: discord.Interaction):
     data = await asyncio.to_thread(turnier_store.read)
     if not data:
         data = turnier_store._fresh_default()
-    events = data.get('events', [])
+    events = termine.active_events(data)
     pending = [e for e in events if e.get('approved') is False]
 
     if not pending:

@@ -693,6 +693,198 @@ def test_turnier_review():
     print()
 
 
+_REJECT_HTML = (
+    '<table>'
+    '<tr><th>Datum</th><th>Veranstaltung</th><th>Ort</th></tr>'
+    '<tr><td>{d}</td><td>Fremdes Blitzturnier</td><td>Innsbruck</td></tr>'
+    '<tr><td>{d}</td><td>Schachrallye Absam</td><td>Absam</td></tr>'
+    '</table>'
+)
+
+
+def test_turnier_rejected():
+    """Ein abgelehntes Turnier bleibt als abgelehnt vermerkt: kein erneuter Import, keine weitere
+    Review-DM, in keiner Liste/Erinnerung/Freigabe; das Aufraeumen entfernt es spaeter."""
+    print('[turnier_rejected]')
+    import sys as _sys
+    tmpdir = setup_temp_config()
+    old_bot, old_cid = turnier_loops_mod._bot, turnier_loops_mod._tournament_channel_id
+    old_btn = (turnier_buttons_mod._bot, turnier_buttons_mod._tournament_channel_id)
+    try:
+        channel = FakeChannel(channel_id=55555)
+        dms = []
+
+        class _DM:
+            async def send(self, content=None, **kwargs):
+                dms.append(kwargs.get('embed'))
+
+        class _User:
+            async def create_dm(self):
+                return _DM()
+
+        bot = MagicMock()
+        bot.get_channel = lambda cid: channel if cid == 55555 else None
+        bot.get_user = lambda uid: _User()
+        turnier_loops_mod.configure(bot, 55555)
+        turnier_buttons_mod.configure(bot, 55555)
+
+        soon = date.today() + timedelta(days=3)
+        fake_resp = MagicMock()
+        fake_resp.text = _REJECT_HTML.format(d=soon.strftime('%d.%m.%Y'))
+        fake_resp.raise_for_status = MagicMock()
+
+        def _parse():
+            with _mock.patch.object(_sys.modules['requests'], 'get', MagicMock(return_value=fake_resp)):
+                return run_async(turnier_loops_mod.parse_and_store())
+
+        def _store():
+            return atomic_read(turnier_store_mod.TURNIER_FILE, default=dict)
+
+        def _event(name):
+            return next((e for e in _store().get('events', []) if e.get('name') == name), None)
+
+        def _message(eid):
+            embed = h.FakeEmbed(title='Turnier')
+            embed.set_footer(text=f'Event #{eid}')
+            msg = MagicMock()
+            msg.embeds = [embed]
+            return msg, embed
+
+        def _reject(eid):
+            msg, embed = _message(eid)
+            ia = make_interaction(user=FakeMember(uid=11111, name='Admin', admin=True))
+            ia.message = msg
+            ia.edit_original_response = AsyncMock()
+            run_async(turnier_buttons_mod._handle_review(ia, 'reject'))
+            return embed
+
+        atomic_write(turnier_store_mod.TURNIER_FILE, {
+            'events': [], 'subscribers': {'schachrallye': [777]}, 'reviewers': [11111], 'next_id': 1})
+        check('Import: 2 neue Turniere', len(_parse()) == 2)
+        check('Import: 2 Review-DMs', len(dms) == 2, detail=str(len(dms)))
+        blitz, rallye = _event('Fremdes Blitzturnier'), _event('Schachrallye Absam')
+
+        for e in (blitz, rallye):
+            embed = _reject(e['id'])
+            check(f'Ablehnen #{e["id"]} → "abgelehnt"', 'abgelehnt' in (embed.title or ''), detail=embed.title)
+        check('abgelehnt bleibt vermerkt',
+              [(e['id'], e.get('rejected')) for e in _store()['events']]
+              == [(blitz['id'], True), (rallye['id'], True)], detail=str(_store()['events']))
+
+        # --- gleicher Import noch einmal: nichts Neues, keine DM ---
+        check('erneuter Import: nichts neu', _parse() == [])
+        check('erneuter Import: keine weitere Review-DM', len(dms) == 2, detail=str(len(dms)))
+        check('erneuter Import: next_id unveraendert', _store().get('next_id') == 3)
+
+        # --- zweite Nachricht (anderer Reviewer): weder ablehnen noch freigeben ---
+        check('nochmals ablehnen → "bereits bearbeitet"',
+              'bereits bearbeitet' in (_reject(blitz['id']).title or ''))
+        msg, embed = _message(blitz['id'])
+        ia = make_interaction(user=FakeMember(uid=11111, name='Admin', admin=True))
+        ia.edit_original_response = AsyncMock()
+        run_async(turnier_buttons_mod._execute_approve(ia, msg, blitz['id'], ''))
+        check('Freigabe nach Ablehnung → "bereits bearbeitet"',
+              'bereits bearbeitet' in (embed.title or ''), detail=embed.title)
+        check('Freigabe nach Ablehnung → kein Channel-Post', channel.sent == [])
+
+        # --- Listen, Review-DMs, Erinnerung ---
+        for name in ('turnier', 'turnier_pending', 'schachrallye'):
+            ia = make_interaction(admin=True)
+            run_async(_captured_commands[name](ia))
+            first = ia.response.calls[0]
+            check(f'/{name}: abgelehnte nicht gelistet',
+                  'keine' in (first.get('content') or '').lower() and not ia.followup.calls,
+                  detail=str(first))
+        run_async(turnier_loops_mod._notify_reviewers([blitz, rallye]))
+        check('_notify_reviewers: keine DM fuer abgelehnte', len(dms) == 2)
+
+        def _odd(data):   # abgelehnt gewinnt immer, auch gegen ein stehen gebliebenes approved
+            for e in data['events']:
+                e['approved'] = True
+            return data
+
+        turnier_store_mod.update(_odd)
+        check('due_reminders: abgelehnte nie faellig',
+              termine_mod.due_reminders(_store(), date.today())[0] == [])
+        ia = make_interaction()
+        run_async(_captured_commands['turnier'](ia))
+        check('/turnier: abgelehnt gewinnt gegen approved',
+              'keine' in (ia.response.calls[0].get('content') or '').lower())
+        ia = make_interaction(admin=True)
+        run_async(_captured_commands['schachrallye_del'](ia, id=rallye['id']))
+        check('/schachrallye_del: abgelehnt → nicht gefunden',
+              'nicht gefunden' in (ia.response.calls[0].get('content') or ''))
+
+        # --- Aufraeumen entfernt den Vermerk mit dem alten Termin ---
+        def _age(data):
+            data['events'][0]['datum'] = str(date.today() - timedelta(days=turnier_store_mod._PRUNE_DAYS + 1))
+            return data
+
+        turnier_store_mod.update(_age)
+        turnier_store_mod._prune_old_events()
+        check('Aufraeumen: alter abgelehnter Eintrag weg, neuer bleibt',
+              [e['id'] for e in _store()['events']] == [rallye['id']])
+
+        # --- /schachrallye_del: importiert → bleibt weg; von Hand angelegt → Zeile weg ---
+        atomic_write(turnier_store_mod.TURNIER_FILE, {
+            'events': [], 'subscribers': {}, 'reviewers': [11111], 'next_id': 1})
+        _parse()
+        dms.clear()
+        ia = make_interaction(admin=True)
+        run_async(_captured_commands['schachrallye_add'](
+            ia, datum=soon.strftime('%d.%m.%Y'), ort='Hall'))
+        for eid in (_event('Schachrallye Absam')['id'], 3):
+            ia = make_interaction(admin=True)
+            run_async(_captured_commands['schachrallye_del'](ia, id=eid))
+            check(f'/schachrallye_del #{eid} → geloescht',
+                  'geloescht' in (ia.response.calls[0].get('content') or ''))
+        check('/schachrallye_del: geloeschter Import kommt nicht wieder', _parse() == [] and dms == [])
+        check('/schachrallye_del: Handeintrag ganz entfernt',
+              [e['id'] for e in _store()['events']] == [1, 2], detail=str(_store()['events']))
+    finally:
+        turnier_loops_mod._bot, turnier_loops_mod._tournament_channel_id = old_bot, old_cid
+        turnier_buttons_mod.configure(*old_btn)
+        teardown_temp_config(tmpdir)
+    print()
+
+
+def test_turnier_import_robust():
+    """Laengst vergangene Termine der Quellseite werden nicht importiert (das Aufraeumen nimmt sie
+    sofort wieder weg); ein unvollstaendiger Eintrag haelt Import und Erinnerungen nicht auf."""
+    print('[turnier_import_robust]')
+    import sys as _sys
+    tmpdir = setup_temp_config()
+    old_bot, old_cid = turnier_loops_mod._bot, turnier_loops_mod._tournament_channel_id
+    try:
+        channel = FakeChannel(channel_id=55555)
+        bot = MagicMock()
+        bot.get_channel = lambda cid: channel
+        turnier_loops_mod.configure(bot, 55555)
+        old = (date.today() - timedelta(days=turnier_store_mod._PRUNE_DAYS + 5)).strftime('%d.%m.%Y')
+        fake_resp = MagicMock()
+        fake_resp.text = _REJECT_HTML.format(d=old)
+        fake_resp.raise_for_status = MagicMock()
+        soon = str(date.today() + timedelta(days=2))
+        atomic_write(turnier_store_mod.TURNIER_FILE, {
+            'events': [
+                {'id': 1, 'tags': ['schachrallye'], 'name': 'ohne Datum'},
+                {'datum': soon, 'tags': ['schachrallye'], 'name': 'ohne Id'},
+                {'id': 3, 'datum': soon, 'tags': ['schachrallye'], 'name': 'Rallye 3', 'reminded': False},
+            ],
+            'subscribers': {'schachrallye': [1]}, 'reviewers': [], 'next_id': 4})
+        with _mock.patch.object(_sys.modules['requests'], 'get', MagicMock(return_value=fake_resp)):
+            check('laengst vergangene Termine: kein Import', run_async(turnier_loops_mod.parse_and_store()) == [])
+        run_async(turnier_loops_mod.remind_due())
+        check('Erinnerung trotz unvollstaendiger Eintraege', len(channel.sent) == 1, detail=str(len(channel.sent)))
+        data = atomic_read(turnier_store_mod.TURNIER_FILE, default=dict)
+        check('nur der gesendete Termin gilt als erinnert',
+              [e.get('reminded') for e in data['events']] == [None, None, True])
+    finally:
+        turnier_loops_mod._bot, turnier_loops_mod._tournament_channel_id = old_bot, old_cid
+        teardown_temp_config(tmpdir)
+    print()
+
+
 def test_turnier_approve_modal():
     """Tests fuer Spieler-Tagging bei Turnier-Freigabe (Modal)."""
     print('[turnier_approve_modal]')

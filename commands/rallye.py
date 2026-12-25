@@ -22,7 +22,7 @@ async def cmd_schachrallye(interaction: discord.Interaction):
     data = turnier_store.read()
     if not data:
         data = turnier_store._fresh_default()
-    events = data.get('events', [])
+    events = termine.active_events(data)
     subs = data.get('subscribers', {}).get('schachrallye', [])
 
     today = date.today()
@@ -122,10 +122,17 @@ async def cmd_schachrallye_del(interaction: discord.Interaction, id: int):
     def _del(data):
         if not isinstance(data, dict) or 'events' not in data:
             return data
-        before = len(data['events'])
-        data['events'] = [e for e in data['events'] if e['id'] != id]
-        if len(data['events']) < before:
-            result['found'] = True
+        event = next((e for e in termine.active_events(data) if e['id'] == id), None)
+        if event is None:
+            return data
+        result['found'] = True
+        if event.get('name'):
+            # Importierter Termin (nur die haben einen Namen): als abgelehnt vermerken,
+            # sonst legte der naechste Import ihn wieder an.
+            event['approved'] = False
+            event['rejected'] = True
+        else:
+            data['events'].remove(event)
         return data
 
     turnier_store.update(_del)

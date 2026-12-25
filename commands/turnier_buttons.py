@@ -10,7 +10,7 @@ import logging
 import discord
 from discord import ui
 
-from commands import turnier_store
+from commands import termine, turnier_store
 from core.permissions import iter_guilds_home_first
 
 log = logging.getLogger('schach-bot')
@@ -157,19 +157,8 @@ async def _handle_review(interaction: discord.Interaction, action: str):
     # --- Reject ---
     await interaction.response.defer()
 
-    found = [False]
-
-    def _reject(data):
-        if not isinstance(data, dict) or 'events' not in data:
-            return turnier_store._fresh_default()
-        before = len(data['events'])
-        data['events'] = [e for e in data['events'] if e['id'] != event_id]
-        found[0] = len(data['events']) < before
-        return data
-
-    turnier_store.update(_reject)
-
-    if not found[0]:
+    # Der Eintrag bleibt als abgelehnt stehen — sonst legte der naechste Import ihn neu an.
+    if not turnier_store.reject(event_id):
         embed = msg.embeds[0]
         embed.colour = 0x95a5a6
         embed.title = (embed.title or '') + ' — bereits bearbeitet'
@@ -195,7 +184,7 @@ async def _execute_approve(interaction: discord.Interaction, msg,
     def _approve(data):
         if not isinstance(data, dict) or 'events' not in data:
             data = turnier_store._fresh_default()
-        for e in data['events']:
+        for e in termine.active_events(data):  # abgelehnte: wie nicht vorhanden
             if e['id'] == event_id:
                 if e.get('approved') is True:
                     event_data[0] = 'already'  # schon freigegeben -> nicht erneut posten

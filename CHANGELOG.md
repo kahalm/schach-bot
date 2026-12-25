@@ -4,6 +4,14 @@ Alle nennenswerten Änderungen am Schach-Bot. Format angelehnt an
 [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach
 [SemVer](https://semver.org/lang/de/) (`major.minor.bugfix`).
 
+## [2.84.6] - 2026-12-25
+### Fixed
+- **Termine:** Abgelehnte Turniere bleiben als abgelehnt vermerkt und kommen beim nächsten Import nicht wieder als neu.
+  Listen, Erinnerungen und Freigaben lassen sie weg, das Aufräumen alter Termine entfernt sie nach 90 Tagen.
+### Changed
+- **Webhook-Server:** Der Rumpf einer Meldung muss nach 15 Sekunden da sein, stille Verbindungen enden nach 75 Sekunden.
+- Pakete angehoben (aiohttp 3.14.5, certifi 2026.11.20, Pillow 13).
+
 ## [2.84.5] - 2026-12-24
 ### Fixed
 - **Wochenpost:** Der Fortschritt wird jetzt auch in archivierten Threads aktualisiert (bisher „400 Bad Request

@@ -409,9 +409,9 @@ Buttons sind als Mutex-Paare implementiert: ✅↔❌ und 👍↔👎 schliessen
 
 - **Quelle**: `tirol.chess.at/termine/` (stuendlicher HTML-Scrape)
 - **Tags**: schnellschach, blitz, 960, klassisch, jugend, senioren
-- **Review-System**: Neue Turniere werden erst nach Admin-Freigabe gepostet (Approve/Reject-Buttons per DM an Reviewer)
+- **Review-System**: Neue Turniere werden erst nach Admin-Freigabe gepostet (Approve/Reject-Buttons per DM an Reviewer). Abgelehnte Turniere bleiben als abgelehnt vermerkt (`rejected` in `turnier.json`): Sie erscheinen in keiner Liste oder Erinnerung und kommen beim naechsten Import nicht wieder. Dasselbe gilt fuer importierte Termine nach `/schachrallye_del`
 - **Abos**: User koennen Tags abonnieren und werden per DM benachrichtigt
-- **Aufbewahrung**: Vergangene Events werden nach 90 Tagen geloescht
+- **Aufbewahrung**: Vergangene Events werden nach 90 Tagen geloescht (auch abgelehnte); aeltere Termine der Quellseite werden nicht importiert
 
 ### Rallye
 

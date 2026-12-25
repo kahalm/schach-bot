@@ -172,7 +172,7 @@ async def _notify_reviewers(added_events: list[dict]):
 
     # Event-IDs aus der JSON holen (added_events enthaelt die Roh-Daten,
     # wir brauchen die gespeicherten mit ID)
-    all_events = data.get('events', [])
+    all_events = termine.active_events(data)
     # Neue Events matchen ueber (datum, name)
     added_keys = {(a['datum'], a['name']) for a in added_events}
     pending = [e for e in all_events
@@ -207,10 +207,13 @@ async def parse_and_store() -> list[dict]:
         if not isinstance(data, dict) or 'events' not in data:
             data = turnier_store._fresh_default()
         merge_result['reviewers'] = data.get('reviewers', [])
-        existing = {(e['datum'], e.get('name', '')) for e in data['events']}
+        # Auch abgelehnte zaehlen als vorhanden: sie kommen nicht als neu zurueck.
+        existing = {(e.get('datum'), e.get('name', '')) for e in data['events']}
         for t in new_events:
             if (t['datum'], t['name']) in existing:
                 continue
+            if turnier_store.is_outdated(t['datum']):
+                continue  # nimmt das Aufraeumen ohnehin gleich wieder weg
             new_id = data.get('next_id', 1)
             entry = {
                 'id': new_id,
@@ -257,8 +260,8 @@ async def remind_due():
 
     for event in due:
         mentions = ' '.join(f'<@{uid}>' for uid in subs)
-        embed = _reminder_embed(event)
         try:
+            embed = _reminder_embed(event)
             await channel.send(content=mentions, embed=embed)
             # Erst bei erfolgreichem Versand als erinnert markieren — sonst ginge
             # die Erinnerung bei einem Sendefehler verloren (naechster Lauf retryt).
@@ -271,7 +274,7 @@ async def remind_due():
             if not isinstance(data, dict):
                 return data
             for event in data.get('events', []):
-                if event['id'] in remind_ids:
+                if event.get('id') in remind_ids:
                     event['reminded'] = True
             return data
         turnier_store.update(_mark_reminded)
