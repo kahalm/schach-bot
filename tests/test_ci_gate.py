@@ -306,8 +306,8 @@ def test_supply_chain_pinned():
     locked = {_norm_pkg(n) for n, _ in reqs}
     check('jede Abhaengigkeit aus requirements.txt steht im Lock', top and top <= locked,
           f'fehlen: {sorted(top - locked)}')
-    check('Lock mit pip-compile --generate-hashes fuer Python 3.13 erzeugt',
-          'pip-compile' in lock and '--generate-hashes' in lock and 'Python 3.13' in lock)
+    check('Lock mit pip-compile --generate-hashes fuer Python 3.15 erzeugt',
+          'pip-compile' in lock and '--generate-hashes' in lock and 'Python 3.15' in lock)
 
     text = _read('.github', 'workflows', 'release.yml')
     jobs = _jobs(text)
@@ -345,7 +345,7 @@ def test_supply_chain_pinned():
           'RUN python tests/test_rendering.py' in runtime)
     bases = re.findall(r'^FROM\s+(\S+)', docker, re.M)
     check('alle Stages auf demselben Python-Basis-Image (venv-Pfade passen)',
-          bases and len(set(bases)) == 1 and bases[0].startswith('python:3.13'), f'{bases}')
+          bases and len(set(bases)) == 1 and bases[0].startswith('python:3.15'), f'{bases}')
 
 
 def test_docker_init():

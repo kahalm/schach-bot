@@ -4,6 +4,16 @@ Alle nennenswerten Änderungen am Schach-Bot. Format angelehnt an
 [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach
 [SemVer](https://semver.org/lang/de/) (`major.minor.bugfix`).
 
+## [2.84.8] - 2026-12-26
+### Fixed
+- **Puzzles aus den lokalen Büchern:** Die Lösung bricht nicht mehr mitten in der Partie ab, wenn das Buch eine
+  Nebenvariante enthält, die sich nicht lesen lässt. Das betraf etwa die Hälfte der Aufgaben, in einigen standen
+  dadurch auch unmögliche Züge; rund 50 beginnen jetzt an der richtigen Trainingsstellung.
+### Changed
+- Der Bot läuft auf Python 3.15 (bisher 3.13).
+- Pakete angehoben, darunter chess 2.1 (löst python-chess 1.x ab), anthropic 2.25 (API-Version 2026-10-21),
+  svglib 2.6 (mehrere Sicherheitslücken geschlossen), reportlab 5.2 und lxml 6.2; dazu die GitHub Actions.
+
 ## [2.84.7] - 2026-12-25
 ### Fixed
 - **Termine:** Bereiche über den Jahreswechsel („27.12.-02.01.2027“) beginnen im richtigen Jahr; schon gespeicherte

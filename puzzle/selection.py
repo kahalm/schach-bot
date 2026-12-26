@@ -90,14 +90,22 @@ def local_book_not_found(buch: int, n_books: int) -> str:
 # ---------------------------------------------------------------------------
 
 _FATAL_STATUS = (
-    chess.STATUS_NO_WHITE_KING
-    | chess.STATUS_NO_BLACK_KING
+    chess.STATUS_MISSING_KING
     | chess.STATUS_TOO_MANY_KINGS
     | chess.STATUS_PAWNS_ON_BACKRANK
     | chess.STATUS_OPPOSITE_CHECK
-    | chess.STATUS_EMPTY
-    | chess.STATUS_TOO_MANY_CHECKERS
+    | chess.STATUS_EMPTY_BOARD
 )
+
+
+def _is_broken_position(board: chess.Board) -> bool:
+    """True, wenn die Startstellung so kaputt ist, dass die Linie nicht in den Pool darf.
+
+    Mehr als zwei Schachgeber werden selbst gezählt: ``STATUS_IMPOSSIBLE_CHECK`` (chess 2)
+    umfasst auch nur unerreichbare Doppelschachs, und solche Aufgaben sind spielbar.
+    """
+    return bool(board.status() & _FATAL_STATUS) or chess.popcount(board.checkers_mask()) > 2
+
 
 _lines_cache: list[tuple[str, chess.pgn.Game]] | None = None
 _lines_cache_fp: tuple | None = None
@@ -257,11 +265,10 @@ def _parse_all_lines() -> list[tuple[str, chess.pgn.Game]]:
                           filename, game.headers.get('Round', ''), e)
                 invalid_count += 1
                 continue
-            status = root_board.status()
-            if status & _FATAL_STATUS:
+            if _is_broken_position(root_board):
                 round_header = game.headers.get('Round', '')
                 log.debug('Illegale Stellung übersprungen in %s:%s – status=%d',
-                          filename, round_header, status)
+                          filename, round_header, root_board.status())
                 invalid_count += 1
                 continue
             round_header = game.headers.get('Round', '')

@@ -30,8 +30,8 @@ for mod_name in (
     sys.modules.setdefault(mod_name, _mock.MagicMock())
 
 from puzzle.processing import (
-    _trim_to_training_position, _strip_pgn_annotations, _prelude_pgn,
-    _flatten_null_move_variations,
+    _trim_to_training_position, _prelude_pgn,
+    _solution_pgn, _flatten_null_move_variations,
 )
 import chess.pgn
 
@@ -131,9 +131,8 @@ def main():
 
         context = game if was_trimmed else None
 
-        exporter = chess.pgn.StringExporter(
-            headers=False, variations=True, comments=True)
-        solution = _strip_pgn_annotations(result.accept(exporter))
+        # dieselbe Funktion wie im Bot (chess 2 trennt { a } { b }, der Bot nicht)
+        solution = _solution_pgn(result)
         exp_solution = snap.get('solution', '')
         if exp_solution:
             check('solution', solution == exp_solution,

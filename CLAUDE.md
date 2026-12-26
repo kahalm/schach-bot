@@ -103,7 +103,7 @@ Beide Dateien gehören in denselben Commit – nie nachträglich! Kein Commit oh
 | Package | Purpose |
 |---------|---------|
 | `discord.py` | Discord bot framework + slash commands |
-| `python-chess` | PGN parsing and board representation |
+| `chess` (python-chess) | PGN parsing and board representation |
 | `Pillow` | Board image rendering |
 | `requests` | Lichess API calls |
 | `python-dotenv` | `.env` loading |
@@ -112,7 +112,7 @@ Beide Dateien gehören in denselben Commit – nie nachträglich! Kein Commit oh
 `requirements.txt` listet nur die direkten Abhängigkeiten (Untergrenzen) und ist die Eingabe für
 `requirements.lock` (alle Pakete exakt gepinnt, mit Hashes). Dockerfile und CI installieren
 ausschließlich den Lock mit `--require-hashes`; ein neues PyPI-Release kommt so nur per bewusstem
-Commit ins Image. Lock neu erzeugen (pip-tools, Python 3.13):
+Commit ins Image. Lock neu erzeugen (pip-tools, Python 3.15):
 `pip-compile --generate-hashes --allow-unsafe --strip-extras -o requirements.lock requirements.txt`
 (einzelnes Paket anheben: zusätzlich `--upgrade-package <name>`), danach `python tests/run_all.py`.
 `pip-audit` läuft in `release.yml` (Job `audit`) nur als Warnung. `tests/test_ci_gate.py` wacht über

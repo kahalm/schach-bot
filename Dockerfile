@@ -1,5 +1,5 @@
 # --- Build-Stage: Abhaengigkeiten bauen (pycairo kompiliert gegen libcairo2-dev) ---
-FROM python:3.13-slim AS build
+FROM python:3.15-slim AS build
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -18,7 +18,7 @@ COPY requirements.lock .
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 
 # --- Laufzeit: ohne Compiler und -dev-Pakete, nur die cairo-Laufzeitbibliothek ---
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 # tini als init (PID 1): reicht SIGTERM von docker stop/Watchtower an python weiter (bot.py
 # schliesst dann sauber) und raeumt Zombies ab - im Image, damit es nicht an der Stack-Compose haengt.

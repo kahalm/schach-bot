@@ -18,6 +18,27 @@ _RE_SETUP_HEADER = re.compile(r'^\[SetUp\s+"', re.MULTILINE)
 _RE_FEN_LINE = re.compile(r'(^\[FEN\s+"[^"]*"\])', re.MULTILINE)
 
 
+def _comment(node: chess.pgn.GameNode) -> str:
+    """Kommentar eines Knotens als ein Text.
+
+    chess 2 führt Kommentare als Liste (``node.comments``); aufeinanderfolgende
+    ``{a} {b}`` gelten hier wie bisher als ein Kommentar ``a b``.
+    """
+    return ' '.join(node.comments)
+
+
+class MergedCommentExporter(chess.pgn.StringExporter):
+    """PGN-Export, der aufeinanderfolgende Kommentare in EINE Klammer schreibt.
+
+    chess 2 gäbe ``{ a } { b }`` aus; Discord-Lösung und Lichess-Upload bleiben so
+    bei ``{ a b }``.
+    """
+
+    def visit_comment(self, comment: str | list[str]) -> None:
+        text = comment if isinstance(comment, str) else ' '.join(comment)
+        super().visit_comment(text.strip())
+
+
 def _final_turn(game: chess.pgn.Game) -> chess.Color:
     """Seite am Zug NACH Nachspielen der kompletten Hauptlinie (chess.WHITE/BLACK).
 
@@ -32,7 +53,7 @@ def _final_turn(game: chess.pgn.Game) -> chess.Color:
 
 def _solution_pgn(game: chess.pgn.Game) -> str:
     """Exportiert die Lösung als bereinigten PGN-String (ohne Header, mit Varianten+Kommentaren)."""
-    exporter = chess.pgn.StringExporter(headers=False, variations=True, comments=True)
+    exporter = MergedCommentExporter(headers=False, variations=True, comments=True)
     return _strip_pgn_annotations(game.accept(exporter))
 
 
@@ -75,7 +96,7 @@ def _has_training_comment(game: chess.pgn.Game) -> bool:
     """Prüft ob irgendein Knoten in der Hauptlinie [%tqu] enthält."""
     node = game
     while True:
-        if '[%tqu' in (node.comment or ''):
+        if '[%tqu' in _comment(node):
             return True
         if not node.variations:
             return False
@@ -90,19 +111,21 @@ def _trim_to_training_position(game: chess.pgn.Game) -> chess.pgn.Game:
     """
     node = game
     while True:
-        if '[%tqu' in (node.comment or ''):
+        if '[%tqu' in _comment(node):
             break
         if not node.variations:
             return game  # kein Trainingskommentar → Original
         node = node.variations[0]
 
-    def _gather_comments(n: chess.pgn.GameNode) -> str:
+    def _gather_comments(n: chess.pgn.ChildNode) -> str:
         """Alle Kommentare aus einem Teilbaum sammeln (fuer Nullzug-Varianten)."""
         parts = []
-        if n.starting_comment:
-            parts.append(n.starting_comment)
-        if n.comment:
-            parts.append(n.comment)
+        starting = ' '.join(n.starting_comments)
+        if starting:
+            parts.append(starting)
+        comment = _comment(n)
+        if comment:
+            parts.append(comment)
         for v in n.variations:
             sub = _gather_comments(v)
             if sub:
@@ -116,12 +139,12 @@ def _trim_to_training_position(game: chess.pgn.Game) -> chess.pgn.Game:
             if var.move not in board.legal_moves:
                 text = _gather_comments(var)
                 if text:
-                    dst.comment = ((dst.comment or '') + ' ' + text).strip()
+                    dst.comments = [(_comment(dst) + ' ' + text).strip()]
                 continue
             child = dst.add_variation(
                 var.move,
-                comment=var.comment,
-                starting_comment=var.starting_comment,
+                comment=_comment(var),
+                starting_comment=' '.join(var.starting_comments),
                 nags=list(var.nags),
             )
             next_board = board.copy()
@@ -136,7 +159,9 @@ def _trim_to_training_position(game: chess.pgn.Game) -> chess.pgn.Game:
         for key, val in game.headers.items():
             if key not in ('FEN', 'SetUp'):
                 g.headers[key] = val
-        g.comment = _RE_TQU.sub('', src_node.comment or '').strip()
+        comment = _RE_TQU.sub('', _comment(src_node)).strip()
+        if comment:
+            g.comments = [comment]
         _copy(src_node, g, brd)
         return g
 
@@ -164,7 +189,7 @@ def _split_for_blind(original_game: chess.pgn.Game, x_moves: int):
     node = original_game
     while True:
         nodes.append(node)
-        if '[%tqu' in (node.comment or ''):
+        if '[%tqu' in _comment(node):
             break
         if not node.variations:
             return None  # kein Trainingskommentar

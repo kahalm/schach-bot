@@ -435,6 +435,60 @@ def test_pick_random_lines_atomic_mark():
         teardown()
 
 
+def test_is_broken_position():
+    """Kaputte Startstellungen fliegen raus, nur unerreichbare (aber spielbare) bleiben."""
+    print('[is_broken_position]')
+    import chess
+    broken = sel_mod._is_broken_position
+    for fen, name in (
+        (chess.STARTING_FEN, 'Grundstellung'),
+        # zwei Springer geben Schach: unerreichbar, als Aufgabe spielbar
+        ('4k3/8/3N1N2/8/8/8/8/4K3 b - - 0 1', 'unmoegliches Doppelschach'),
+        ('4k3/4p3/8/8/8/8/PPPPPPPP/QQQ1KQQQ w - - 0 1', 'zu viel Material'),
+    ):
+        check(f'{name} bleibt im Pool', not broken(chess.Board(fen)), fen)
+    for fen, name in (
+        ('8/8/8/8/8/8/8/4K3 w - - 0 1', 'ein Koenig fehlt'),
+        ('4k3/8/8/8/8/8/8/3KK3 w - - 0 1', 'zwei weisse Koenige'),
+        ('8/8/8/8/8/8/8/8 w - - 0 1', 'leeres Brett'),
+        ('P3k3/8/8/8/8/8/8/4K3 w - - 0 1', 'Bauer auf der Grundreihe'),
+        ('4k3/8/8/8/8/8/4R3/4K3 w - - 0 1', 'Gegner steht im Schach'),
+        ('4k3/8/3N1N2/8/8/8/4R3/4K3 b - - 0 1', 'drei Schachgeber'),
+    ):
+        check(f'{name} fliegt raus', broken(chess.Board(fen)), fen)
+
+
+def test_comments_and_variations():
+    """Kommentare und Hauptlinie ueberstehen Parser und Export (chess 2: Kommentarlisten)."""
+    print('[Kommentare + Varianten]')
+    import io
+    import chess.pgn
+    from puzzle import lichess, processing as proc
+
+    def parse(text):
+        return chess.pgn.read_game(io.StringIO(text))
+
+    game = parse('1. e4 {a} {b} e5 *')
+    check('zwei Kommentare stehen in einer Klammer',
+          proc._solution_pgn(game) == '1. e4 { a b } 1... e5 *', proc._solution_pgn(game))
+    check('ebenso im Lichess-Export',
+          '1. e4 { a b } 1... e5' in lichess._export_pgn_for_lichess(game))
+
+    # Training-Marke im zweiten Kommentar; danach Kommentar + Variante mit Startkommentar
+    game = parse('1. e4 {x} {[%tqu "En","","","","e7e5","",10] Los} e5 {gut} '
+                 '({oder} 1... c5 {auch}) 2. Nf3 *')
+    trimmed = proc._trim_to_training_position(game)
+    check('Trainingsstellung nach 1. e4', trimmed.board().fen().split()[1] == 'b')
+    sol = proc._solution_pgn(trimmed)
+    check('Loesung mit allen Kommentaren',
+          ' '.join(sol.split()) == '{ x Los } 1... e5 { gut } ( { oder } 1... c5 { auch } ) 2. Nf3 *', sol)
+
+    # Unspielbarer Zug in einer Variante darf die Hauptlinie nicht abschneiden
+    game = parse('1. e4 e5 ({falsch} 1... Qh4 {weg}) 2. Nf3 Nc6 *')
+    check('Hauptlinie nach fehlerhafter Variante vollstaendig',
+          [m.uci() for m in game.mainline_moves()] == ['e2e4', 'e7e5', 'g1f3', 'b8c6'])
+
+
 # ===================================================================
 # MAIN
 # ===================================================================
@@ -451,5 +505,7 @@ if __name__ == '__main__':
     test_find_line_by_id()
     test_pick_sequential_lines()
     test_pick_random_lines_atomic_mark()
+    test_is_broken_position()
+    test_comments_and_variations()
     print(f'\n--- {total} checks, {failed} failed ---')
     sys.exit(1 if failed else 0)

@@ -55,7 +55,7 @@ python bot.py
 | Paket | Zweck |
 |-------|-------|
 | `discord.py` >=2.3 | Bot-Framework + Slash-Commands |
-| `python-chess` >=1.10 | PGN-Parsing, Board-Repraesentation |
+| `chess` >=2.1 (python-chess) | PGN-Parsing, Board-Repraesentation |
 | `Pillow` >=10.0 | Board-Rendering (PNG) |
 | `svglib` / `reportlab` | SVG-Figuren (cburnett) → PNG |
 | `requests` >=2.31 | Lichess-API |

@@ -11,7 +11,7 @@ import chess.pgn
 import requests
 
 from core.json_store import atomic_read, atomic_write
-from puzzle.processing import _clean_pgn_for_lichess
+from puzzle.processing import MergedCommentExporter, _clean_pgn_for_lichess
 from puzzle.state import LICHESS_COOLDOWN_FILE, PUZZLE_STUDY_ID
 
 log = logging.getLogger('schach-bot')
@@ -45,7 +45,7 @@ def _extract_study_id(url: str) -> str | None:
 def _export_pgn_for_lichess(game: chess.pgn.Game, headers=True,
                              variations=True, comments=True) -> str:
     """Exportiert ein Game als PGN und bereinigt es für Lichess."""
-    exp = chess.pgn.StringExporter(
+    exp = MergedCommentExporter(
         headers=headers, variations=variations, comments=comments)
     return _clean_pgn_for_lichess(game.accept(exp))
 
