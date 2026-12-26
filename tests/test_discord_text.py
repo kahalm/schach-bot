@@ -9,7 +9,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core.discord_text import (  # noqa: E402
-    EMBED_FIELD_VALUE_MAX, EMBED_TITLE_MAX, clip, fit_list,
+    EMBED_FIELD_VALUE_MAX, EMBED_TITLE_MAX, MESSAGE_MAX, clip, clip_wrapped, fit_list,
 )
 
 _failures = []
@@ -24,6 +24,7 @@ def check(name, cond):
 def test_limits():
     check('Embed-Titel 256', EMBED_TITLE_MAX == 256)
     check('Feldwert 1024', EMBED_FIELD_VALUE_MAX == 1024)
+    check('Nachricht 2000', MESSAGE_MAX == 2000)
 
 
 def test_clip():
@@ -57,8 +58,15 @@ def test_fit_list():
     check('clip sichert den Rest ab', len(fit_list(items, lambda s: 'z' * 2000, 1024)) == 1024)
 
 
+def test_clip_wrapped():
+    check('passt → unveraendert', clip_wrapped('||`', '1. e4 *', '`||', 2000) == '||`1. e4 *`||')
+    long = clip_wrapped('||`', '1. e4 ' * 500, '`||', 2000)
+    check('zu lang → passt, Spoiler bleibt zu',
+          len(long) <= 2000 and long.startswith('||`1. e4') and long.endswith('…`||'))
+
+
 def main():
-    for t in (test_limits, test_clip, test_fit_list):
+    for t in (test_limits, test_clip, test_clip_wrapped, test_fit_list):
         print(f'== {t.__name__} ==')
         t()
     print()

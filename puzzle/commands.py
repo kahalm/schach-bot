@@ -8,6 +8,7 @@ from collections import defaultdict
 import discord
 
 from core import i18n, stats
+from core.discord_text import EMBED_FIELD_VALUE_MAX, MESSAGE_MAX, clip_wrapped
 from core.permissions import is_privileged, require_privileged
 
 # Funktionen werden ueber das puzzle-Paket referenziert (nicht direkt importiert),
@@ -186,7 +187,9 @@ async def _cmd_puzzle(interaction: discord.Interaction, anzahl: int = 1, buch: i
                     pass
                 pgn_moves = _pkg._solution_pgn(puzzle_game)
                 if pgn_moves:
-                    await _pkg._send_optional(dm, f'Lösung des Puzzles: ||`{pgn_moves}`||', label=f'Blind-Lösung {line_id}')
+                    await _pkg._send_optional(
+                        dm, clip_wrapped('Lösung des Puzzles: ||`', pgn_moves, '`||', MESSAGE_MAX),
+                        label=f'Blind-Lösung {line_id}')
                 stats.inc(target_uid, 'blind_puzzles')
                 dest = _dest(lang, target_user if user else None)
                 await interaction.followup.send(
@@ -426,7 +429,9 @@ async def send_next_training(channel, user_id: int, count: int = 1) -> dict:
                 text=f'📖 Training: {position + i + 1}/{total_in_book} · ID: {lid}')
             pgn_moves = _pkg._solution_pgn(game)
             if pgn_moves:
-                embed.add_field(name='Züge', value=f'`{pgn_moves}`', inline=False)
+                embed.add_field(
+                    name='Züge', inline=False,
+                    value=clip_wrapped('`', pgn_moves, '`', EMBED_FIELD_VALUE_MAX))
             msg = await channel.send(embed=embed)
         else:
             puzzle_count += 1

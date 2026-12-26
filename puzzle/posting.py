@@ -14,6 +14,7 @@ import discord
 from core import stats
 from core import discord_link
 from core import i18n
+from core.discord_text import MESSAGE_MAX, clip_wrapped
 from puzzle.buttons import fresh_view as _fresh_button_view
 from puzzle.embed import build_daily_embed, build_puzzle_embed
 import puzzle.rookhub as rookhub
@@ -89,11 +90,13 @@ async def _send_puzzle_followups(target, game: chess.pgn.Game,
     if show_board:
         pgn_moves = _solution_pgn(game)
         if pgn_moves:
-            await _send_optional(target, f'Lösung: ||`{pgn_moves}`||', label=f'Lösung {line_id}')
+            await _send_optional(target, clip_wrapped('Lösung: ||`', pgn_moves, '`||', MESSAGE_MAX),
+                                 label=f'Lösung {line_id}')
         if context:
             prelude = _prelude_pgn(context, game)
             if prelude:
-                await _send_optional(target, f'Ganze Partie: ||`{prelude}`||', label=f'Partie {line_id}')
+                await _send_optional(target, clip_wrapped('Ganze Partie: ||`', prelude, '`||', MESSAGE_MAX),
+                                     label=f'Partie {line_id}')
     # RookHub-Link via line_id-Lookup (synchroner HTTP-Call → in Thread auslagern)
     url = await asyncio.to_thread(rookhub.web_url_for_line, line_id)
     if url:

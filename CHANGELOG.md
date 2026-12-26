@@ -9,6 +9,8 @@ Alle nennenswerten Änderungen am Schach-Bot. Format angelehnt an
 - **Puzzles aus den lokalen Büchern:** Die Lösung bricht nicht mehr mitten in der Partie ab, wenn das Buch eine
   Nebenvariante enthält, die sich nicht lesen lässt. Das betraf etwa die Hälfte der Aufgaben, in einigen standen
   dadurch auch unmögliche Züge; rund 50 beginnen jetzt an der richtigen Trainingsstellung.
+- **Lange Lösungen:** Lösung, ganze Partie und Kapitelzüge werden auf die Längengrenze von Discord gekürzt; vorher
+  lehnte Discord sie ab und es kam nichts an.
 ### Changed
 - Der Bot läuft auf Python 3.15 (bisher 3.13).
 - Pakete angehoben, darunter chess 2.1 (löst python-chess 1.x ab), anthropic 2.25 (API-Version 2026-10-21),

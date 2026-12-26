@@ -5,8 +5,8 @@ oeffentlichen Bot-Embeds (Tagespuzzle-Solver, Bestenliste, Wochenpost). Discord 
 Markdown inklusive Masked Links (``[Text](url)``), Erwaehnungen (``<@id>``) und Zeilen-Markup
 (``#``, ``>``, ``-``) — ungefiltert koennte jeder im Namen des Bots einen fremden Link zeigen.
 
-Dazu die Laengengrenzen der Discord-Embeds (:func:`clip`, :func:`fit_list`): ein zu langer
-Titel oder Feldwert laesst Discord die ganze Nachricht mit HTTP 400 ablehnen.
+Dazu die Laengengrenzen der Discord-Embeds (:func:`clip`, :func:`clip_wrapped`, :func:`fit_list`): ein zu
+langer Titel, Feldwert oder Nachrichtentext laesst Discord die ganze Nachricht mit HTTP 400 ablehnen.
 
 Bewusst nur stdlib: die Formatter in :mod:`puzzle.daily_results` und
 :mod:`puzzle.daily_leaderboard` kommen ohne discord-Import aus und sollen das bleiben.
@@ -28,6 +28,7 @@ NAME_MAX_LEN = 50
 # Discord-Grenzen fuer Embeds (Zeichen); darueber lehnt Discord die ganze Nachricht ab.
 EMBED_TITLE_MAX = 256
 EMBED_FIELD_VALUE_MAX = 1024
+MESSAGE_MAX = 2000   # Text einer Nachricht (content)
 
 
 def escape_display_name(name, max_len: int = NAME_MAX_LEN) -> str:
@@ -70,6 +71,14 @@ def clip(text, max_len: int) -> str:
     if (len(cut) - len(cut.rstrip('\\'))) % 2:
         cut = cut[:-1]   # sonst escapt der verwaiste Backslash das Auslassungszeichen
     return cut + '…'
+
+
+def clip_wrapped(before: str, text, after: str, max_len: int) -> str:
+    """``before + text + after`` in hoechstens ``max_len`` Zeichen; gekuerzt wird nur ``text``.
+
+    Fuer Text in Markup (Spoiler, Code): das schliessende Zeichen bleibt immer stehen.
+    """
+    return before + clip(text, max_len - len(before) - len(after)) + after
 
 
 def fit_list(items, render, max_len: int = EMBED_FIELD_VALUE_MAX) -> str:

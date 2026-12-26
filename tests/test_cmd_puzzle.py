@@ -323,6 +323,57 @@ def test_puzzle_link_only():
     print()
 
 
+def test_long_solution_fits_discord():
+    """Lange kommentierte Linien: Loesung/Partie (2000) und Kapitel-Feld (1024) werden
+    gekuerzt — sonst lehnt Discord die Nachricht ab und der User bekommt nichts."""
+    print('[lange Loesung]')
+    import io
+    import chess.pgn
+    import puzzle as leg
+    import puzzle.commands as pc
+    import puzzle.rookhub as rh
+    from test_helpers import FakeChannel
+
+    game = chess.pgn.read_game(io.StringIO('1. e4 {' + 'Kommentar ' * 400 + '} e5 2. Nf3 *'))
+    fields = []
+
+    class _Embed:
+        def __init__(self, **kw): pass
+        def set_footer(self, **kw): pass
+        def add_field(self, **kw): fields.append(kw)
+
+    tmpdir = setup_temp_config()
+    names = ('_get_user_training', '_set_user_training', 'pick_sequential_lines',
+             'book_training_lines', '_load_books_config')
+    orig = {n: getattr(leg, n) for n in names}
+    orig_web, orig_embed = rh.web_url_for_line, pc.discord.Embed
+    try:
+        rh.web_url_for_line = lambda lid: None
+        ch = FakeChannel()
+        run_async(leg._send_puzzle_followups(ch, game, None, 'buch.pgn:001'))
+        text = ch.sent[0].content if ch.sent else ''
+        check('Loesung passt in eine Nachricht', 0 < len(text) <= 2000, f'{len(text)}')
+        check('Spoiler bleibt geschlossen',
+              text.startswith('Lösung: ||`1. e4') and text.endswith('…`||'), text[-20:])
+
+        pc.discord.Embed = _Embed
+        leg._get_user_training = lambda uid: {'book': 'buch.pgn', 'position': 0}
+        leg._set_user_training = lambda *a: None
+        leg.pick_sequential_lines = lambda *a: [('buch.pgn:001', game)]
+        leg.book_training_lines = lambda b: [('buch.pgn:001', game)]
+        leg._load_books_config = lambda: {}
+        run_async(pc.send_next_training(FakeChannel(), 123))
+        value = fields[0]['value'] if fields else ''
+        check('Kapitel-Feld hoechstens 1024', 0 < len(value) <= 1024 and value.endswith('…`'),
+              f'{len(value)}')
+    finally:
+        rh.web_url_for_line, pc.discord.Embed = orig_web, orig_embed
+        for n, fn in orig.items():
+            setattr(leg, n, fn)
+        teardown_temp_config(tmpdir)
+    print()
+
+
 def test_kurs():
     """Smoke-Tests fuer /kurs Command."""
     print('[/kurs]')
